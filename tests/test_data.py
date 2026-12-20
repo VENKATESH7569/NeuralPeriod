@@ -196,3 +196,45 @@ def test_invalid_noise_std_raises_error(noise_std: float) -> None:
         generate_periodic_dataset(
             noise_std=noise_std,
         )
+
+
+def test_single_point_uses_each_interval_start() -> None:
+    data = generate_periodic_dataset(
+        train_start=-4.0, train_end=-2.0, test_end=-0.5,
+        train_points=1, test_points=1,
+    )
+
+    torch.testing.assert_close(data.x_train, torch.tensor([[-4.0]]))
+    torch.testing.assert_close(data.x_test, torch.tensor([[-2.0]]))
+    torch.testing.assert_close(data.y_train, data.x_train.sin())
+    torch.testing.assert_close(data.y_test, data.x_test.sin())
+
+
+def test_high_frequency_signal_across_a_negative_training_range() -> None:
+    def high_frequency(x: np.ndarray) -> np.ndarray:
+        return np.sin(31.0 * x.astype(np.float64))
+
+    data = generate_periodic_dataset(
+        function=high_frequency, train_start=-1.75, train_end=-0.7,
+        test_end=0.4, train_points=9, test_points=13,
+    )
+
+    torch.testing.assert_close(data.x_train[-1], data.x_test[0])
+    torch.testing.assert_close(data.y_train[-1], data.y_test[0])
+    for inputs, targets in ((data.x_train, data.y_train), (data.x_test, data.y_test)):
+        expected = torch.sin(inputs.double() * 31.0).float()
+        torch.testing.assert_close(targets, expected)
+
+
+@pytest.mark.parametrize(
+    ("options", "field"),
+    [
+        ({"train_points": 0}, "train_points"),
+        ({"test_points": -1}, "test_points"),
+        ({"train_start": -1.0, "train_end": -1.0}, "train_end"),
+        ({"train_end": 2.0, "test_end": 2.0}, "test_end"),
+    ],
+)
+def test_invalid_dataset_boundaries_name_the_parameter(options, field) -> None:
+    with pytest.raises(ValueError, match=field):
+        generate_periodic_dataset(**options)
